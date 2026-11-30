@@ -123,9 +123,6 @@ pub async fn update_observation(
     let access = match caller {
         Principal::User(user) => {
             user.require(Permission::OccupancyWrite)?;
-            if user.global_role != GlobalRole::Admin {
-                return Err(ApiError::AccessDenied);
-            }
             ObservationAccess::All
         }
         Principal::Service(service) => {

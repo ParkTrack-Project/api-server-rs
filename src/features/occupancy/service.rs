@@ -64,12 +64,14 @@ pub async fn create_observation(
             ));
         }
     };
+
     if input
         .capacity
         .is_some_and(|capacity| input.occupied > capacity)
     {
         return Err(invalid_capacity());
     }
+    
     let zone_id = input.zone_id;
     match repository::create_observation(&state.pool, input, scope, &source, created_by).await? {
         Some(observation_id) => Ok(responses::CreatedObservation { observation_id }),

@@ -108,7 +108,7 @@ fn validate_filters(query: &ListObservations) -> Result<(), ValidationError> {
 
 fn validate_update(input: &UpdateObservation) -> Result<(), ValidationError> {
     if let Some(Some(reference)) = &input.source_ref
-        && !(1..=255).contains(&reference.chars().count())
+        && reference.chars().nth(255).is_some()
     {
         return Err(ValidationError::new("source_ref")
             .with_message("source_ref must contain between 1 and 255 characters".into()));
