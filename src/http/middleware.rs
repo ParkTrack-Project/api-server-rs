@@ -15,13 +15,13 @@ use tower_http::{
 use tracing::{Level, info_span};
 
 static CORS_ORIGINS: [&str; 7] = [
-    "https://swagger.parktrack.live",
-    "https://swagger.dev.parktrack.live",
-    "https://labeler.parktrack.live",
-    "https://admin.parktrack.live",
-    "https://parktrack.live",
-    "https://dev.parktrack.live",
-    "https://admin.dev.parktrack.live",
+    "https://swagger.parktrack.app",
+    "https://swagger.dev.parktrack.app",
+    "https://labeler.parktrack.app",
+    "https://admin.parktrack.app",
+    "https://parktrack.app",
+    "https://dev.parktrack.app",
+    "https://admin.dev.parktrack.app",
 ];
 
 static CORS_DEV_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -99,9 +99,9 @@ mod tests {
         //Arrange
         let app = apply_middleware(Router::new().route("/probe", get(|| async {})));
         for (origin, allowed) in [
-            ("https://admin.parktrack.live", true),
+            ("https://admin.parktrack.app", true),
             ("http://localhost:3000", true),
-            ("https://admin.parktrack.live.example.org", false),
+            ("https://admin.parktrack.app.example.org", false),
         ] {
             let request = Request::builder()
                 .method("OPTIONS")
