@@ -1,5 +1,5 @@
 use super::{
-    models::{ParkingZones as Z, ZoneRow},
+    models::{ParkingZones as Z, ZONE_COLUMNS, ZoneRow},
     requests,
 };
 use crate::{
@@ -37,52 +37,29 @@ fn condition(scope: ZoneAccess) -> Cond {
     }
 }
 
-fn select() -> sea_query::SelectStatement {
-    let mut q = Query::select();
-    q.from(Z::Table)
-        .columns([
-            Z::ParkingZoneId,
-            Z::CameraId,
-            Z::Capacity,
-            Z::Occupied,
-            Z::FreeCount,
-            Z::Confidence,
-            Z::Pay,
-            Z::Geometry,
-            Z::ImagePolygon,
-            Z::PartnerId,
-            Z::CreatedByUserId,
-            Z::IsActive,
-            Z::IsPrivate,
-            Z::IsAccessible,
-            Z::OccupancyUpdatedAt,
-            Z::CreatedAt,
-            Z::UpdatedAt,
-            Z::CentroidLatitude,
-            Z::CentroidLongitude,
-        ])
-        .expr_as(
-            Expr::col(Z::ZoneType).cast_as(Alias::new("text")),
-            Z::ZoneType,
-        )
-        .expr_as(
-            Expr::col(Z::LocationType).cast_as(Alias::new("text")),
-            Z::LocationType,
-        )
-        .expr_as(
-            Expr::col(Z::ConfidenceLevel).cast_as(Alias::new("text")),
-            Z::ConfidenceLevel,
-        );
-
-    q
+fn zone_projection() -> [Expr; ZONE_COLUMNS.len()] {
+    ZONE_COLUMNS.map(|column| match column {
+        Z::ZoneType | Z::LocationType | Z::ConfidenceLevel => {
+            Expr::col(column).cast_as(Alias::new("text"))
+        }
+        column => Expr::col(column),
+    })
 }
+
+fn select() -> sea_query::SelectStatement {
+    Query::select()
+        .from(Z::Table)
+        .exprs(zone_projection())
+        .take()
+}
+
 fn db_error(error: sqlx::Error) -> ApiError {
     if let sqlx::Error::Database(e) = &error {
         if e.is_foreign_key_violation() {
             return ApiError::NotFound("related camera or zone".into());
         }
         if e.is_check_violation() {
-            return ApiError::BadRequest("invalid zone values".into());
+            return ApiError::UnprocessableEntity("invalid zone values".into());
         }
         if e.is_unique_violation() {
             return ApiError::Conflict("zone".into());
@@ -225,13 +202,27 @@ pub async fn create_zone(
         .await
         .map_err(db_error)
 }
+pub(super) async fn zone_exists(
+    pool: impl PgExecutor<'_>,
+    id: i32,
+    access: ZoneAccess,
+) -> ApiResult<bool> {
+    let query = Query::select()
+        .column(Z::ParkingZoneId)
+        .from(Z::Table)
+        .cond_where(condition(access))
+        .and_where(Expr::col(Z::ParkingZoneId).eq(id))
+        .take();
+    crate::utils::database::exists(pool, query).await
+}
+
 pub async fn update_zone(
     pool: impl PgExecutor<'_>,
     id: i32,
     input: requests::UpdateZone,
     scope: ZoneAccess,
     camera: Option<Option<i32>>,
-) -> ApiResult<u64> {
+) -> ApiResult<Option<ZoneRow>> {
     let mut q = Query::update();
     q.table(Z::Table)
         .cond_where(condition(scope))
@@ -277,13 +268,15 @@ pub async fn update_zone(
         .flatten(),
     );
     q.value(Z::UpdatedAt, chrono::Utc::now());
-    let (sql, values) = q.build_sqlx(PostgresQueryBuilder);
-    Ok(sqlx::query_with(sqlx::AssertSqlSafe(sql), values)
-        .execute(pool)
+    let (sql, values) = q
+        .returning(Query::returning().exprs(zone_projection()))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(sqlx::AssertSqlSafe(sql), values)
+        .fetch_optional(pool)
         .await
-        .map_err(db_error)?
-        .rows_affected())
+        .map_err(db_error)
 }
+
 pub async fn delete_zone(pool: impl PgExecutor<'_>, id: i32, scope: ZoneAccess) -> ApiResult<u64> {
     let (sql, values) = Query::delete()
         .from_table(Z::Table)

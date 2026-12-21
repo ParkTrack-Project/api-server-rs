@@ -98,7 +98,7 @@ pub struct UpdateZone {
     #[validate(range(min = 1))]
     pub camera_id: Option<i32>,
     pub zone_type: Option<ZoneType>,
-    #[validate(range(min = 0))]
+    #[validate(range(min = 1))]
     pub capacity: Option<i32>,
     #[validate(range(min = 0))]
     pub pay: Option<i32>,

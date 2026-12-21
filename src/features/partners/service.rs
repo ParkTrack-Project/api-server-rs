@@ -59,13 +59,8 @@ pub async fn update(
     id: i32,
     input: requests::UpdatePartner,
 ) -> ApiResult<responses::Partner> {
-    if input.name.is_none()
-        && input.slug.is_none()
-        && input.contact_email.is_none()
-        && input.contact_phone.is_none()
-        && input.is_active.is_none()
-    {
-        return Err(ApiError::BadRequest("missing body".into()));
+    if input.is_empty() {
+        return Err(ApiError::UnprocessableEntity("no fields to update".into()));
     }
     repository::update_partner(&state.pool, id, input, access(user))
         .await?
@@ -182,14 +177,8 @@ pub async fn update_member(
     user_id: i32,
     input: requests::UpdateMember,
 ) -> ApiResult<responses::Member> {
-    if input.role.is_none()
-        && input.permissions.is_none()
-        && input.read_scope.is_none()
-        && input.write_scope.is_none()
-        && input.delete_scope.is_none()
-        && input.is_active.is_none()
-    {
-        return Err(ApiError::BadRequest("missing body".into()));
+    if input.is_empty() {
+        return Err(ApiError::UnprocessableEntity("no fields to update".into()));
     }
     let scope = current_user.scope();
     let mut transaction = state.pool.begin().await.map_err(anyhow::Error::from)?;

@@ -37,7 +37,7 @@ pub struct CreateCamera {
     pub calib: Option<serde_json::Value>,
     #[validate(range(min = -90.0, max = 90.0))]
     pub latitude: f32,
-    #[validate(range(min = -90.0, max = 90.0))]
+    #[validate(range(min = -180.0, max = 180.0))]
     pub longitude: f32,
 }
 

@@ -11,6 +11,7 @@ use crate::{
     http::{
         authorization::{Authenticated, AuthenticatedUser},
         permissions::Permission,
+        validation::{ValidatedJson, ValidatedPath, ValidatedQuery},
     },
     state::ApiState,
 };
@@ -33,9 +34,10 @@ pub async fn get_me(
 pub async fn update_me(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Json(input)): Valid<Json<requests::UpdateProfile>>,
+    input: ValidatedJson<requests::UpdateProfile>,
 ) -> ApiResult<responses::User> {
     current_user.require(Permission::UsersMeManage)?;
+    let Valid(Json(input)) = input?;
     let user_id = current_user.user_id;
     let update = requests::UpdateUser {
         full_name: input.full_name,
@@ -50,9 +52,10 @@ pub async fn update_me(
 pub async fn change_my_password(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Json(input)): Valid<Json<requests::ChangePassword>>,
+    input: ValidatedJson<requests::ChangePassword>,
 ) -> ApiResult<StatusCode> {
     current_user.require(Permission::UsersMeManage)?;
+    let Valid(Json(input)) = input?;
     service::change_password(&state, current_user.user_id, input).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -62,9 +65,10 @@ pub async fn change_my_password(
 pub async fn list_users(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Query(input)): Valid<Query<requests::ListUsers>>,
+    input: ValidatedQuery<requests::ListUsers>,
 ) -> ApiResult<responses::ListUsers> {
     current_user.require(Permission::AdminUsersView)?;
+    let Valid(Query(input)) = input?;
     service::list_users(&state, input, UserAccess::All).await
 }
 
@@ -73,9 +77,10 @@ pub async fn list_users(
 pub async fn get_user(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(path)): Valid<Path<requests::UserId>>,
+    path: ValidatedPath<requests::UserId>,
 ) -> ApiResult<responses::UserProfile> {
     current_user.require(Permission::AdminUsersView)?;
+    let Valid(Path(path)) = path?;
     service::get_profile(&state, path.user_id, UserAccess::All).await
 }
 
@@ -84,9 +89,10 @@ pub async fn get_user(
 pub async fn create_user(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Json(input)): Valid<Json<requests::CreateUser>>,
+    input: ValidatedJson<requests::CreateUser>,
 ) -> ApiResult<(StatusCode, responses::CreatedUser)> {
     current_user.require(Permission::AdminUsersManage)?;
+    let Valid(Json(input)) = input?;
     service::create_user(&state, input)
         .await
         .map(|user| (StatusCode::CREATED, user))
@@ -97,10 +103,12 @@ pub async fn create_user(
 pub async fn update_user(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(path)): Valid<Path<requests::UserId>>,
-    Valid(Json(input)): Valid<Json<requests::UpdateUser>>,
+    path: ValidatedPath<requests::UserId>,
+    input: ValidatedJson<requests::UpdateUser>,
 ) -> ApiResult<responses::User> {
     current_user.require(Permission::AdminUsersManage)?;
+    let Valid(Path(path)) = path?;
+    let Valid(Json(input)) = input?;
     service::update_user(&state, path.user_id, input, UserAccess::All).await
 }
 
@@ -109,9 +117,10 @@ pub async fn update_user(
 pub async fn deactivate_user(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(path)): Valid<Path<requests::UserId>>,
+    path: ValidatedPath<requests::UserId>,
 ) -> ApiResult<StatusCode> {
     current_user.require(Permission::AdminUsersManage)?;
+    let Valid(Path(path)) = path?;
     service::deactivate_user(&state, path.user_id, UserAccess::All).await?;
     Ok(StatusCode::NO_CONTENT)
 }

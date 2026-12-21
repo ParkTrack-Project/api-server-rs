@@ -1,5 +1,9 @@
-use axum::{extract::FromRequestParts, http::request::Parts};
+use axum::{
+    extract::{FromRequestParts, OptionalFromRequestParts, Path},
+    http::request::Parts,
+};
 use axum_extra::headers::{Authorization, HeaderMapExt, authorization::Bearer};
+use axum_valid::Valid;
 use constant_time_eq::constant_time_eq;
 
 use crate::{
@@ -92,11 +96,11 @@ impl Authenticated for Principal {
     }
 }
 
-fn bearer(parts: &Parts) -> ApiResult<Authorization<Bearer>> {
+fn bearer(parts: &Parts) -> ApiResult<Option<Authorization<Bearer>>> {
     parts
         .headers
-        .typed_get::<Authorization<Bearer>>()
-        .ok_or(ApiError::Unauthenticated)
+        .typed_try_get::<Authorization<Bearer>>()
+        .map_err(|_| ApiError::InvalidToken)
 }
 
 fn authenticate_service(token: &str, config: &ApiConfig) -> ApiResult<Option<ServiceIdentity>> {
@@ -151,12 +155,26 @@ impl FromRequestParts<ApiState> for AuthenticatedUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &ApiState) -> ApiResult<Self> {
-        let bearer = bearer(parts)?;
+        <Self as OptionalFromRequestParts<ApiState>>::from_request_parts(parts, state)
+            .await?
+            .ok_or(ApiError::Unauthenticated)
+    }
+}
+
+impl OptionalFromRequestParts<ApiState> for AuthenticatedUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &ApiState) -> ApiResult<Option<Self>> {
+        let Some(bearer) = bearer(parts)? else {
+            return Ok(None);
+        };
         let token = bearer.token();
         if authenticate_service(token, &state.config)?.is_some() {
             return Err(ApiError::InvalidToken);
         }
-        authenticate_user(token, state).await.map(Self)
+        authenticate_user(token, state)
+            .await
+            .map(|user| Some(Self(user)))
     }
 }
 
@@ -166,7 +184,7 @@ impl FromRequestParts<ApiState> for AuthenticatedService {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &ApiState) -> ApiResult<Self> {
-        let bearer = bearer(parts)?;
+        let bearer = bearer(parts)?.ok_or(ApiError::Unauthenticated)?;
         authenticate_service(bearer.token(), &state.config)?
             .map(Self)
             .ok_or(ApiError::InvalidToken)
@@ -179,13 +197,31 @@ impl FromRequestParts<ApiState> for AuthenticatedPrincipal {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &ApiState) -> ApiResult<Self> {
-        let bearer = bearer(parts)?;
+        let bearer = bearer(parts)?.ok_or(ApiError::Unauthenticated)?;
         let token = bearer.token();
         let principal = match authenticate_service(token, &state.config)? {
             Some(service) => Principal::Service(service),
             None => Principal::User(authenticate_user(token, state).await?),
         };
         Ok(Self(principal))
+    }
+}
+
+impl OptionalFromRequestParts<ApiState> for AuthenticatedPrincipal {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &ApiState) -> ApiResult<Option<Self>> {
+        let Some(bearer) = bearer(parts)? else {
+            return Ok(None);
+        };
+
+        let token = bearer.token();
+        let principal = match authenticate_service(token, &state.config)? {
+            Some(service) => Principal::Service(service),
+            None => Principal::User(authenticate_user(token, state).await?),
+        };
+
+        Ok(Some(Self(principal)))
     }
 }
 
@@ -245,15 +281,9 @@ impl FromRequestParts<ApiState> for PartnerContext {
         let AuthenticatedUser(UserIdentity {
             user_id,
             global_role,
-        }) = AuthenticatedUser::from_request_parts(parts, state).await?;
-        let axum::extract::Path(path) =
-            axum::extract::Path::<PartnerId>::from_request_parts(parts, state)
-                .await
-                .map_err(|_| ApiError::BadRequest("invalid partner id".into()))?;
-
-        if path.partner_id <= 0 {
-            return Err(ApiError::BadRequest("invalid partner id".into()));
-        }
+        }) = <AuthenticatedUser as FromRequestParts<ApiState>>::from_request_parts(parts, state)
+            .await?;
+        let Valid(Path(path)) = Valid::<Path<PartnerId>>::from_request_parts(parts, state).await?;
 
         if global_role == GlobalRole::Admin {
             crate::features::partners::repository::find(

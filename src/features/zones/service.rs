@@ -49,7 +49,7 @@ pub(crate) async fn list_with_scope(
     if let Some(b) = &input.bbox
         && (b.min_longitude > b.max_longitude || b.min_latitude > b.max_latitude)
     {
-        return Err(ApiError::BadRequest("invalid bbox bounds".into()));
+        return Err(ApiError::UnprocessableEntity("invalid bbox bounds".into()));
     }
     let view = input.view;
     let rows = repository::list_zones(&state.pool, input, access).await?;
@@ -91,32 +91,32 @@ pub(crate) async fn update_with_scope(
     camera_scope: CameraAccess,
 ) -> ApiResult<responses::Zone> {
     if input.is_empty() {
-        return Err(ApiError::BadRequest("missing body".into()));
+        return Err(ApiError::UnprocessableEntity("no fields to update".into()));
     }
-    repository::find(&state.pool, id, access)
-        .await?
-        .ok_or_else(missing)?;
     let camera = if let Some(camera_id) = input.camera_id {
-        Some(
-            repository::camera_partner(&state.pool, camera_id, camera_scope)
-                .await?
-                .ok_or_else(|| ApiError::NotFound("camera".into()))?,
-        )
+        let Some(partner) =
+            repository::camera_partner(&state.pool, camera_id, camera_scope).await?
+        else {
+            // Preserve zone error precedence without a preflight query on successful updates.
+            if !repository::zone_exists(&state.pool, id, access).await? {
+                return Err(missing());
+            }
+            return Err(ApiError::NotFound("camera".into()));
+        };
+        Some(partner)
     } else {
         None
     };
-    if repository::update_zone(&state.pool, id, input, access, camera).await? == 0 {
-        repository::find(&state.pool, id, access)
-            .await?
-            .ok_or_else(missing)?;
-        return Err(ApiError::BadRequest(
-            "occupied must not exceed capacity".into(),
-        ));
+
+    if let Some(zone) = repository::update_zone(&state.pool, id, input, access, camera).await? {
+        return Ok(zone.into());
     }
-    repository::find(&state.pool, id, access)
-        .await?
-        .ok_or_else(missing)
-        .map(Into::into)
+    if !repository::zone_exists(&state.pool, id, access).await? {
+        return Err(missing());
+    }
+    Err(ApiError::UnprocessableEntity(
+        "occupied must not exceed capacity".into(),
+    ))
 }
 #[tracing::instrument(skip(state), err)]
 pub(crate) async fn delete_with_scope(
@@ -136,7 +136,7 @@ pub(crate) async fn observation_insert_error(
     scope: ZoneAccess,
 ) -> ApiError {
     match repository::find(&state.pool, id, scope).await {
-        Ok(Some(_)) => ApiError::BadRequest("occupied must not exceed capacity".into()),
+        Ok(Some(_)) => ApiError::UnprocessableEntity("occupied must not exceed capacity".into()),
         Ok(None) => missing(),
         Err(error) => error,
     }

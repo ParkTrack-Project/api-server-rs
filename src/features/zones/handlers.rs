@@ -5,8 +5,10 @@ use crate::{
     http::{
         authorization::{Authenticated, AuthenticatedPrincipal, AuthenticatedUser, Principal},
         permissions::{Permission, ServicePermission},
+        validation::{ValidatedJson, ValidatedPath, ValidatedQuery},
     },
     state::ApiState,
+    types::CameraView,
 };
 use axum::{
     Json,
@@ -19,24 +21,41 @@ use axum_valid::Valid;
 // GET /zones
 #[debug_handler]
 pub async fn list_zones(
-    AuthenticatedPrincipal(principal): AuthenticatedPrincipal,
+    maybe_principal: Option<AuthenticatedPrincipal>,
     State(state): State<ApiState>,
-    Valid(Query(input)): Valid<Query<requests::ListZones>>,
+    input: ValidatedQuery<requests::ListZones>,
 ) -> ApiResult<responses::ListZones> {
-    principal.require(Permission::ZonesView)?;
+    // Приходится сначала валидировать из-за view
+    let Valid(Query(input)) = input?;
 
-    service::list_with_scope(&state, input, ZoneAccess::for_read(&principal)).await
+    if let Some(AuthenticatedPrincipal(principal)) = maybe_principal {
+        principal.require(Permission::ZonesView)?;
+        return service::list_with_scope(&state, input, ZoneAccess::for_read(&principal)).await;
+    }
+
+    if input.view == CameraView::Map {
+        return service::list_with_scope(&state, input, ZoneAccess::Public).await;
+    }
+
+    Err(ApiError::Unauthenticated)
 }
 
 // GET /zones/{zone_id}
 #[debug_handler]
 pub async fn get_zone(
-    AuthenticatedUser(user): AuthenticatedUser,
+    user: Option<AuthenticatedUser>,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
+    id: ValidatedPath<requests::ZoneId>,
 ) -> ApiResult<responses::Zone> {
-    user.require(Permission::ZonesView)?;
-    service::get_with_scope(&state, id.zone_id, ZoneAccess::for_user_read(&user)).await
+    let access = match user {
+        Some(AuthenticatedUser(user)) => {
+            user.require(Permission::ZonesView)?;
+            ZoneAccess::for_user_read(&user)
+        }
+        None => ZoneAccess::Public,
+    };
+    let Valid(Path(id)) = id?;
+    service::get_with_scope(&state, id.zone_id, access).await
 }
 
 // POST /zones/new
@@ -44,9 +63,10 @@ pub async fn get_zone(
 pub async fn create_zone(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Json(input)): Valid<Json<requests::CreateZone>>,
+    input: ValidatedJson<requests::CreateZone>,
 ) -> ApiResult<(StatusCode, responses::Created)> {
     user.require(Permission::ZonesWrite)?;
+    let Valid(Json(input)) = input?;
     let camera_scope = CameraAccess::for_user_read(&user);
     let created =
         service::create_with_scope(&state, input, Some(user.user_id), camera_scope).await?;
@@ -58,34 +78,27 @@ pub async fn create_zone(
 pub async fn update_zone(
     AuthenticatedPrincipal(principal): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
-    Valid(Json(input)): Valid<Json<requests::UpdateZone>>,
+    id: ValidatedPath<requests::ZoneId>,
+    input: ValidatedJson<requests::UpdateZone>,
 ) -> ApiResult<responses::Zone> {
-    let (input, scope, camera_scope) = match principal {
+    let (scope, camera_scope) = match &principal {
         Principal::User(user) => {
             user.require(Permission::ZonesWrite)?;
             (
-                input,
-                ZoneAccess::for_user_write(&user),
-                CameraAccess::for_user_read(&user),
+                ZoneAccess::for_user_write(user),
+                CameraAccess::for_user_read(user),
             )
         }
         Principal::Service(caller) => {
             caller.require(ServicePermission::ZoneOccupancyWrite)?;
-            if input.has_configuration_changes() {
-                return Err(ApiError::AccessDenied);
-            }
-            (
-                requests::UpdateZone {
-                    occupied: input.occupied,
-                    confidence: input.confidence,
-                    ..Default::default()
-                },
-                ZoneAccess::All,
-                CameraAccess::All,
-            )
+            (ZoneAccess::All, CameraAccess::All)
         }
     };
+    let Valid(Path(id)) = id?;
+    let Valid(Json(input)) = input?;
+    if matches!(principal, Principal::Service(_)) && input.has_configuration_changes() {
+        return Err(ApiError::AccessDenied);
+    }
 
     service::update_with_scope(&state, id.zone_id, input, scope, camera_scope).await
 }
@@ -95,9 +108,10 @@ pub async fn update_zone(
 pub async fn delete_zone(
     AuthenticatedUser(user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
+    id: ValidatedPath<requests::ZoneId>,
 ) -> ApiResult<StatusCode> {
     user.require(Permission::ZonesDelete)?;
+    let Valid(Path(id)) = id?;
     service::delete_with_scope(&state, id.zone_id, ZoneAccess::for_user_write(&user)).await?;
     Ok(StatusCode::NO_CONTENT)
 }

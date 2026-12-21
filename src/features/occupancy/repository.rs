@@ -255,6 +255,20 @@ pub async fn create_observation(
         .map_err(write_error)
 }
 
+pub(super) async fn observation_exists(
+    pool: impl PgExecutor<'_>,
+    id: i32,
+    access: ObservationAccess,
+) -> ApiResult<bool> {
+    let query = Query::select()
+        .column(O::ObservationId)
+        .from(O::Table)
+        .cond_where(condition(access))
+        .and_where(Expr::col(O::ObservationId).eq(id))
+        .take();
+    crate::utils::database::exists(pool, query).await
+}
+
 pub async fn update_observation(
     pool: impl PgExecutor<'_>,
     id: i32,

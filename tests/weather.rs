@@ -230,7 +230,9 @@ async fn rejects_bad_requests_and_requires_weather_permissions(pool: PgPool) {
     )
     .await;
     let (media_type, _) = request(&app, "PUT", &path, OBSERVATION, Some(ML), "text/plain").await;
-    let (invalid_json, _) = put(&app, &path, "{").await;
+    let (invalid_json, invalid_json_body) = put(&app, &path, "{").await;
+    let (forbidden_invalid_json, _) =
+        request(&app, "PUT", &path, "{", Some(DETECTOR), "application/json").await;
     let (wrong_type, _) = put(&app, &path, r#"{"temperature":"cold","precipitation":0}"#).await;
     let (negative, _) = put(&app, &path, r#"{"temperature":7.4,"precipitation":-0.1}"#).await;
     let (off_hour, _) = put(&app, "/1/2026-04-06T10:00:00.001Z", OBSERVATION).await;
@@ -252,6 +254,8 @@ async fn rejects_bad_requests_and_requires_weather_permissions(pool: PgPool) {
     assert_eq!(old_route, StatusCode::NOT_FOUND);
     assert_eq!(media_type, StatusCode::UNSUPPORTED_MEDIA_TYPE);
     assert_eq!(invalid_json, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_json_body["error"], "Bad Request");
+    assert_eq!(forbidden_invalid_json, StatusCode::FORBIDDEN);
     assert_eq!(wrong_type, StatusCode::BAD_REQUEST);
     for status in [
         negative,

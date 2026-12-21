@@ -50,9 +50,9 @@ pub enum ApiError {
     #[error("access denied")]
     AccessDenied,
 
-    // 400
+    // 422
     #[error(transparent)]
-    ValidationError(#[from] ValidationErrors),
+    ValidationError(ValidationErrors),
 
     #[error("{0}")]
     UnprocessableEntity(String),
@@ -85,8 +85,9 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden(_) | ApiError::ForbiddenService(_) | ApiError::AccessDenied => {
                 StatusCode::FORBIDDEN
             }
-            ApiError::ValidationError(_) => StatusCode::BAD_REQUEST,
-            ApiError::UnprocessableEntity(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ApiError::ValidationError(_) | ApiError::UnprocessableEntity(_) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             ApiError::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             ApiError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,

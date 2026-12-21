@@ -77,6 +77,10 @@ pub enum Permission {
     FeedbackWrite,
     #[strum(serialize = "forecasts.view")]
     ForecastsView,
+    #[strum(serialize = "forecasts.write")]
+    ForecastsWrite,
+    #[strum(serialize = "forecasts.delete")]
+    ForecastsDelete,
     #[strum(serialize = "map.view")]
     MapView,
     #[strum(serialize = "occupancy.delete")]
@@ -143,6 +147,8 @@ pub static ADMIN_PERMISSIONS: LazyLock<Vec<Permission>> = LazyLock::new(|| {
             Permission::AdminMonitoringView,
             Permission::AdminAnalyticsView,
             Permission::AdminForecastsView,
+            Permission::ForecastsWrite,
+            Permission::ForecastsDelete,
             Permission::AnalyticsView,
             Permission::AnalyticsFeedbackWrite,
             Permission::AnalyticsFeedbackView,

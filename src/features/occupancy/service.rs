@@ -71,14 +71,11 @@ pub async fn create_observation(
     {
         return Err(invalid_capacity());
     }
-    
+
     let zone_id = input.zone_id;
     match repository::create_observation(&state.pool, input, scope, &source, created_by).await? {
         Some(observation_id) => Ok(responses::CreatedObservation { observation_id }),
-        None => match zones::observation_insert_error(state, zone_id, scope).await {
-            ApiError::BadRequest(_) => Err(invalid_capacity()),
-            error => Err(error),
-        },
+        None => Err(zones::observation_insert_error(state, zone_id, scope).await),
     }
 }
 
@@ -89,19 +86,15 @@ pub async fn update_observation(
     input: requests::UpdateObservation,
     access: ObservationAccess,
 ) -> ApiResult<responses::Observation> {
-    if input.observed_at.is_none()
-        && input.capacity.is_none()
-        && input.occupied.is_none()
-        && input.confidence.is_none()
-        && input.source_ref.is_none()
-        && input.metadata.is_none()
-    {
+    if input.is_empty() {
         return get_observation(state, id, access).await;
     }
     if let Some(updated) = repository::update_observation(&state.pool, id, input, access).await? {
         return Ok(updated);
     }
-    get_observation(state, id, access).await?;
+    if !repository::observation_exists(&state.pool, id, access).await? {
+        return Err(missing());
+    }
     Err(invalid_capacity())
 }
 

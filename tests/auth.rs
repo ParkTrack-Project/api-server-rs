@@ -180,9 +180,33 @@ async fn register_validates_input_and_accepts_optional_fields(pool: PgPool) {
         // Assert
         assert_eq!(
             request(&app, "POST", "register", payload, None).await.0,
-            StatusCode::BAD_REQUEST
+            StatusCode::UNPROCESSABLE_ENTITY
         );
     }
+    let rejected_email = "private-input-without-at";
+    let (invalid, body) = request(
+        &app,
+        "POST",
+        "register",
+        json!({"email": rejected_email, "password": PASSWORD}),
+        None,
+    )
+    .await;
+    assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["message"].as_str().unwrap().contains("email"));
+    assert!(!body.to_string().contains(rejected_email));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "register",
+            json!({"email": 123, "password": PASSWORD}),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST,
+    );
     let (status, body) = request(
         &app,
         "POST",
@@ -325,7 +349,7 @@ async fn password_reset_request_hashes_token_and_hides_unknown_email(pool: PgPoo
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
 }
 
@@ -448,7 +472,7 @@ async fn password_reset_rejects_invalid_expired_and_replaced_tokens(pool: PgPool
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert!(
         repository::find_password_reset_token_by_email(&pool, "user@example.com")
