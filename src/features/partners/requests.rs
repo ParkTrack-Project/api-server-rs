@@ -52,6 +52,17 @@ pub struct UpdatePartner {
     pub contact_phone: Option<String>,
     pub is_active: Option<bool>,
 }
+
+impl UpdatePartner {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.slug.is_none()
+            && self.contact_email.is_none()
+            && self.contact_phone.is_none()
+            && self.is_active.is_none()
+    }
+}
+
 fn validate_slug(value: &str) -> Result<(), ValidationError> {
     if value
         .bytes()
@@ -107,6 +118,18 @@ pub struct UpdateMember {
     pub delete_scope: Option<String>,
     pub is_active: Option<bool>,
 }
+
+impl UpdateMember {
+    pub fn is_empty(&self) -> bool {
+        self.role.is_none()
+            && self.permissions.is_none()
+            && self.read_scope.is_none()
+            && self.write_scope.is_none()
+            && self.delete_scope.is_none()
+            && self.is_active.is_none()
+    }
+}
+
 fn validate_permissions(values: &[String]) -> Result<(), ValidationError> {
     use crate::http::permissions::Permission;
     // Global administrative permissions must never be granted through a partner membership.

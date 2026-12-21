@@ -173,9 +173,9 @@ async fn self_update_uses_jwt_subject_and_only_profile_fields(pool: PgPool) {
     assert_eq!(body["global_role"], "user");
     assert_eq!(body["is_active"], true);
     assert_eq!(admin.full_name, "Test Admin");
-    assert_eq!(bad_phone, StatusCode::BAD_REQUEST);
-    assert_eq!(long_name, StatusCode::BAD_REQUEST);
-    assert_eq!(empty, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_phone, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(long_name, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(empty, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[sqlx::test(
@@ -207,7 +207,25 @@ async fn authn_and_admin_permissions_are_required(pool: PgPool) {
         ("DELETE", "/users/101", Value::Null, true),
     ];
 
-    //Act + Assert
+    let admin = token(102, GlobalRole::Admin);
+    let invalid_body = json!({"is_active":"false"});
+    let path = "/users/101";
+
+    //Act
+    let invalid_as_admin = request(&app, "PUT", path, invalid_body.clone(), Some(&admin)).await;
+    let invalid_as_user = request(&app, "PUT", path, invalid_body, Some(&user)).await;
+    let (bad_query, _) =
+        request(&app, "GET", "/users?top=invalid", Value::Null, Some(&admin)).await;
+    let (bad_query_as_user, _) =
+        request(&app, "GET", "/users?top=invalid", Value::Null, Some(&user)).await;
+
+    //Assert
+    assert_eq!(invalid_as_admin.0, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_as_admin.1["error"], "Bad Request");
+    assert_eq!(invalid_as_user.0, StatusCode::FORBIDDEN);
+    assert_eq!(bad_query, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad_query_as_user, StatusCode::FORBIDDEN);
+
     for (method, path, payload, admin_only) in routes {
         for bearer in [None, Some(API_TOKEN)] {
             assert_eq!(
@@ -281,8 +299,8 @@ async fn list_uses_filters_and_counts_before_pagination(pool: PgPool) {
     assert_eq!(by_name["items"][0]["user_id"], 102);
     assert_eq!(inactive["total"], 1);
     assert_eq!(inactive["items"], json!([]));
-    assert_eq!(invalid_top, StatusCode::BAD_REQUEST);
-    assert_eq!(invalid_offset, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_top, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid_offset, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[sqlx::test(
@@ -430,7 +448,7 @@ async fn password_change_checks_current_password_and_updates_login(pool: PgPool)
 
     //Assert
     assert_eq!(wrong, StatusCode::FORBIDDEN);
-    assert_eq!(short, StatusCode::BAD_REQUEST);
+    assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!((changed, body), (StatusCode::NO_CONTENT, Value::Null));
     assert_eq!(old, StatusCode::UNAUTHORIZED);
     assert_eq!(new, StatusCode::OK);

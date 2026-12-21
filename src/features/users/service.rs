@@ -76,7 +76,9 @@ pub async fn update_user(
     access: UserAccess,
 ) -> ApiResult<responses::User> {
     if input.is_empty() {
-        return Err(ApiError::BadRequest("no profile fields to update".into()));
+        return Err(ApiError::UnprocessableEntity(
+            "no profile fields to update".into(),
+        ));
     }
 
     repository::update_user(&state.pool, user_id, input, access)

@@ -4,6 +4,7 @@ use crate::{
     http::{
         authorization::{Authenticated, PartnerContext},
         permissions::{Permission, Scope, ScopeType},
+        validation::{ValidatedJson, ValidatedPath, ValidatedQuery},
     },
     state::ApiState,
 };
@@ -32,10 +33,11 @@ fn access(user: &PartnerContext, operation: ScopeType) -> ApiResult<ZoneAccess> 
 pub async fn list(
     current_user: PartnerContext,
     State(state): State<ApiState>,
-    Valid(Query(input)): Valid<Query<requests::ListZones>>,
+    input: ValidatedQuery<requests::ListZones>,
 ) -> ApiResult<responses::ListZones> {
     current_user.require(Permission::ZonesView)?;
     let scope = access(&current_user, ScopeType::View)?;
+    let Valid(Query(input)) = input?;
     service::list_with_scope(&state, input, scope).await
 }
 
@@ -43,10 +45,11 @@ pub async fn list(
 pub async fn get_one(
     current_user: PartnerContext,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
+    id: ValidatedPath<requests::ZoneId>,
 ) -> ApiResult<responses::Zone> {
     current_user.require(Permission::ZonesView)?;
     let scope = access(&current_user, ScopeType::View)?;
+    let Valid(Path(id)) = id?;
     service::get_with_scope(&state, id.zone_id, scope).await
 }
 
@@ -54,10 +57,11 @@ pub async fn get_one(
 pub async fn create(
     current_user: PartnerContext,
     State(state): State<ApiState>,
-    Valid(Json(input)): Valid<Json<requests::CreateZone>>,
+    input: ValidatedJson<requests::CreateZone>,
 ) -> ApiResult<(StatusCode, responses::Created)> {
     current_user.require(Permission::ZonesWrite)?;
     access(&current_user, ScopeType::Write)?;
+    let Valid(Json(input)) = input?;
     Ok((
         StatusCode::CREATED,
         service::create_with_scope(
@@ -76,11 +80,13 @@ pub async fn create(
 pub async fn update(
     current_user: PartnerContext,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
-    Valid(Json(input)): Valid<Json<requests::UpdateZone>>,
+    id: ValidatedPath<requests::ZoneId>,
+    input: ValidatedJson<requests::UpdateZone>,
 ) -> ApiResult<responses::Zone> {
     current_user.require(Permission::ZonesWrite)?;
     let scope = access(&current_user, ScopeType::Write)?;
+    let Valid(Path(id)) = id?;
+    let Valid(Json(input)) = input?;
     service::update_with_scope(
         &state,
         id.zone_id,
@@ -97,10 +103,11 @@ pub async fn update(
 pub async fn delete(
     current_user: PartnerContext,
     State(state): State<ApiState>,
-    Valid(Path(id)): Valid<Path<requests::ZoneId>>,
+    id: ValidatedPath<requests::ZoneId>,
 ) -> ApiResult<StatusCode> {
     current_user.require(Permission::ZonesDelete)?;
     let scope = access(&current_user, ScopeType::Delete)?;
+    let Valid(Path(id)) = id?;
     service::delete_with_scope(&state, id.zone_id, scope).await?;
     Ok(StatusCode::NO_CONTENT)
 }

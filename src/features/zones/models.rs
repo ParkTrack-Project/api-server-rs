@@ -50,3 +50,28 @@ pub struct ZoneRow {
     pub centroid_latitude: Option<f64>,
     pub centroid_longitude: Option<f64>,
 }
+
+pub const ZONE_COLUMNS: [ParkingZones; 22] = [
+    ParkingZones::ParkingZoneId,
+    ParkingZones::CameraId,
+    ParkingZones::Capacity,
+    ParkingZones::Occupied,
+    ParkingZones::FreeCount,
+    ParkingZones::Confidence,
+    ParkingZones::Pay,
+    ParkingZones::Geometry,
+    ParkingZones::ImagePolygon,
+    ParkingZones::PartnerId,
+    ParkingZones::CreatedByUserId,
+    ParkingZones::IsActive,
+    ParkingZones::IsPrivate,
+    ParkingZones::IsAccessible,
+    ParkingZones::OccupancyUpdatedAt,
+    ParkingZones::CreatedAt,
+    ParkingZones::UpdatedAt,
+    ParkingZones::CentroidLatitude,
+    ParkingZones::CentroidLongitude,
+    ParkingZones::ZoneType,
+    ParkingZones::LocationType,
+    ParkingZones::ConfidenceLevel,
+];

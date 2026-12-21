@@ -86,6 +86,17 @@ pub struct UpdateObservation {
     pub metadata: Option<Option<Value>>,
 }
 
+impl UpdateObservation {
+    pub fn is_empty(&self) -> bool {
+        self.observed_at.is_none()
+            && self.capacity.is_none()
+            && self.occupied.is_none()
+            && self.confidence.is_none()
+            && self.source_ref.is_none()
+            && self.metadata.is_none()
+    }
+}
+
 fn nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<T>>, D::Error> {

@@ -13,6 +13,7 @@ use crate::{
             Authenticated, AuthenticatedPrincipal, AuthenticatedService, AuthenticatedUser,
         },
         permissions::{Permission, ServicePermission},
+        validation::{ValidatedJson, ValidatedPath, ValidatedQuery},
     },
     state::ApiState,
 };
@@ -27,9 +28,10 @@ use super::service;
 pub async fn list_cameras(
     AuthenticatedPrincipal(principal): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    Valid(Query(query)): Valid<Query<requests::ListCamerasQuery>>,
+    query: ValidatedQuery<requests::ListCamerasQuery>,
 ) -> ApiResult<responses::ListCameras> {
     principal.require(Permission::CamerasView)?;
+    let Valid(Query(query)) = query?;
     service::list_cameras_with_scope(&state, query, CameraAccess::for_read(&principal)).await
 }
 
@@ -48,10 +50,11 @@ pub async fn next_camera(
 pub async fn create_camera(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Json(payload)): Valid<Json<requests::CreateCamera>>,
+    payload: ValidatedJson<requests::CreateCamera>,
 ) -> ApiResult<responses::CreateCamera> {
     current_user.require(Permission::CamerasWrite)?;
 
+    let Valid(Json(payload)) = payload?;
     service::create_camera_with_scope(&state, payload, Some(current_user.user_id), None).await
 }
 
@@ -60,10 +63,11 @@ pub async fn create_camera(
 pub async fn get_camera(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(camera_id)): Valid<Path<requests::CameraId>>,
+    camera_id: ValidatedPath<requests::CameraId>,
 ) -> ApiResult<responses::Camera> {
     current_user.require(Permission::CamerasView)?;
 
+    let Valid(Path(camera_id)) = camera_id?;
     service::get_camera_with_scope(
         &state,
         camera_id,
@@ -77,11 +81,13 @@ pub async fn get_camera(
 pub async fn update_camera(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(camera_id)): Valid<Path<requests::CameraId>>,
-    Valid(Json(payload)): Valid<Json<requests::UpdateCamera>>,
+    camera_id: ValidatedPath<requests::CameraId>,
+    payload: ValidatedJson<requests::UpdateCamera>,
 ) -> ApiResult<responses::Camera> {
     current_user.require(Permission::CamerasWrite)?;
 
+    let Valid(Path(camera_id)) = camera_id?;
+    let Valid(Json(payload)) = payload?;
     service::update_camera_with_scope(
         &state,
         camera_id,
@@ -96,10 +102,11 @@ pub async fn update_camera(
 pub async fn delete_camera(
     AuthenticatedUser(current_user): AuthenticatedUser,
     State(state): State<ApiState>,
-    Valid(Path(camera_id)): Valid<Path<requests::CameraId>>,
+    camera_id: ValidatedPath<requests::CameraId>,
 ) -> ApiResult<impl IntoResponse> {
     current_user.require(Permission::CamerasDelete)?;
 
+    let Valid(Path(camera_id)) = camera_id?;
     service::delete_camera_with_scope(
         &state,
         camera_id,

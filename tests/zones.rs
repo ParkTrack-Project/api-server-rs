@@ -155,7 +155,7 @@ async fn zone_crud_and_occupancy(pool: PgPool) {
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
         request(
@@ -167,7 +167,7 @@ async fn zone_crud_and_occupancy(pool: PgPool) {
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
         request(&app, "DELETE", &path, Value::Null, Some(GlobalRole::Admin))
@@ -221,7 +221,6 @@ async fn permissions_and_partner_visibility(pool: PgPool) {
     );
     for (method, path) in [
         ("GET", ""),
-        ("GET", "/1"),
         ("POST", "/new"),
         ("PUT", "/1"),
         ("DELETE", "/1"),
@@ -255,6 +254,46 @@ async fn permissions_and_partner_visibility(pool: PgPool) {
         .0,
         StatusCode::FORBIDDEN
     );
+}
+#[sqlx::test(
+    migrator = "crate::support::MIGRATOR",
+    fixtures(path = "../fixtures", scripts("zones"))
+)]
+async fn anonymous_zone_detail_is_limited_to_non_partner_zones(pool: PgPool) {
+    // Arrange
+    let app = app(pool).await;
+    let public_id = create(&app, 1).await;
+    let partner_id = create(&app, 7).await;
+    let public_path = format!("/{public_id}");
+    let partner_path = format!("/{partner_id}");
+
+    // Act
+    let (public_status, public_zone) = request(&app, "GET", &public_path, Value::Null, None).await;
+    let (partner_status, _) = request(&app, "GET", &partner_path, Value::Null, None).await;
+    let (admin_status, _) = request(
+        &app,
+        "GET",
+        &partner_path,
+        Value::Null,
+        Some(GlobalRole::Admin),
+    )
+    .await;
+    let (invalid_token_status, _) = request_with_bearer(
+        &app,
+        "GET",
+        &format!("/zones{public_path}"),
+        Value::Null,
+        Some("invalid-token"),
+    )
+    .await;
+
+    // Assert
+    assert_eq!(public_status, StatusCode::OK);
+    assert_eq!(public_zone["zone_id"], public_id);
+    assert!(public_zone["partner_id"].is_null());
+    assert_eq!(partner_status, StatusCode::NOT_FOUND);
+    assert_eq!(admin_status, StatusCode::OK);
+    assert_eq!(invalid_token_status, StatusCode::UNAUTHORIZED);
 }
 #[sqlx::test(
     migrator = "crate::support::MIGRATOR",
@@ -459,7 +498,7 @@ async fn nullable_filters_and_server_owned_fields(pool: PgPool) {
         request(&app, "PUT", &path, json!({}), Some(GlobalRole::Admin))
             .await
             .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
         request(
@@ -514,7 +553,7 @@ async fn concurrent_updates_preserve_capacity_invariant(pool: PgPool) {
     );
     let (_, zone) = request(&app, "GET", &path, Value::Null, Some(GlobalRole::Admin)).await;
     // Assert
-    assert!([first.0, second.0].contains(&StatusCode::BAD_REQUEST));
+    assert!([first.0, second.0].contains(&StatusCode::UNPROCESSABLE_ENTITY));
     assert!([first.0, second.0].contains(&StatusCode::OK));
     assert!(zone["occupied"].as_i64().unwrap() <= zone["capacity"].as_i64().unwrap());
 }
@@ -807,4 +846,38 @@ async fn detector_observations_and_ml_data_are_persisted(pool: PgPool) {
     assert_eq!(weather_status, StatusCode::OK, "{weather_rows}");
     assert_eq!(weather_rows.as_array().unwrap().len(), 1);
     assert_eq!(weather_rows[0]["temperature"], 2.5);
+}
+
+#[sqlx::test(
+    migrator = "crate::support::MIGRATOR",
+    fixtures(path = "../fixtures", scripts("zones"))
+)]
+async fn zone_update_returns_persisted_row_and_prioritizes_missing_zone(pool: PgPool) {
+    //Arrange
+    let app = app(pool).await;
+    let path = format!("/{}", create(&app, 1).await);
+    let admin = Some(GlobalRole::Admin);
+
+    //Act
+    let missing_zone = request(&app, "PUT", "/999", json!({"camera_id":999}), admin).await;
+    let missing_camera = request(&app, "PUT", &path, json!({"camera_id":999}), admin).await;
+    let updated = request(
+        &app,
+        "PUT",
+        &path,
+        json!({"camera_id":7,"occupied":3,"zone_type":"parallel"}),
+        admin,
+    )
+    .await;
+    let stored = request(&app, "GET", &path, Value::Null, admin).await;
+
+    //Assert
+    assert_eq!(missing_zone.0, StatusCode::NOT_FOUND);
+    assert_eq!(missing_zone.1["message"], "zone not found");
+    assert_eq!(missing_camera.0, StatusCode::NOT_FOUND);
+    assert_eq!(missing_camera.1["message"], "camera not found");
+    assert_eq!(updated.0, StatusCode::OK, "{}", updated.1);
+    assert_eq!(updated.1["partner_id"], 1);
+    assert_eq!(updated.1["free_count"], 7);
+    assert_eq!(updated, stored);
 }

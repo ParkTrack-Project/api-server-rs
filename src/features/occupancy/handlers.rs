@@ -1,13 +1,10 @@
 use axum::{
     Json,
-    extract::{
-        Path, Query, State,
-        rejection::{JsonRejection, PathRejection, QueryRejection},
-    },
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use axum_macros::debug_handler;
-use axum_valid::{Valid, ValidRejection, ValidationRejection};
+use axum_valid::Valid;
 
 use crate::{
     error::{ApiError, ApiResult},
@@ -15,37 +12,19 @@ use crate::{
     http::{
         authorization::{Authenticated, AuthenticatedPrincipal, Principal},
         permissions::{GlobalRole, Permission, ServicePermission},
+        validation::{ValidatedJson, ValidatedPath, ValidatedQuery},
     },
     state::ApiState,
 };
 
 use super::{repository::ObservationAccess, requests, responses, service};
 
-type Validated<T, E> = Result<Valid<T>, ValidRejection<E>>;
-
-fn invalid_parameters<E: std::fmt::Display>(error: ValidRejection<E>) -> ApiError {
-    ApiError::UnprocessableEntity(error.to_string())
-}
-
-fn invalid_body(error: ValidRejection<JsonRejection>) -> ApiError {
-    match &error {
-        ValidationRejection::Valid(_) => ApiError::UnprocessableEntity(error.to_string()),
-        ValidationRejection::Inner(JsonRejection::MissingJsonContentType(_)) => {
-            ApiError::UnsupportedMediaType
-        }
-        ValidationRejection::Inner(inner) if inner.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            ApiError::PayloadTooLarge
-        }
-        _ => ApiError::BadRequest(error.to_string()),
-    }
-}
-
 // GET /occupancy
 #[debug_handler]
 pub async fn list_observations(
     AuthenticatedPrincipal(caller): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    query: Validated<Query<requests::ListObservations>, QueryRejection>,
+    query: ValidatedQuery<requests::ListObservations>,
 ) -> ApiResult<responses::ListObservations> {
     let access = match caller {
         Principal::User(user) => {
@@ -61,7 +40,7 @@ pub async fn list_observations(
             ObservationAccess::All
         }
     };
-    let Valid(Query(query)) = query.map_err(invalid_parameters)?;
+    let Valid(Query(query)) = query?;
     service::list_observations(&state, query, access).await
 }
 
@@ -70,7 +49,7 @@ pub async fn list_observations(
 pub async fn get_observation(
     AuthenticatedPrincipal(caller): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    path: Validated<Path<requests::ObservationId>, PathRejection>,
+    path: ValidatedPath<requests::ObservationId>,
 ) -> ApiResult<responses::Observation> {
     let access = match caller {
         Principal::User(user) => {
@@ -86,7 +65,7 @@ pub async fn get_observation(
             ObservationAccess::All
         }
     };
-    let Valid(Path(path)) = path.map_err(invalid_parameters)?;
+    let Valid(Path(path)) = path?;
     service::get_observation(&state, path.observation_id, access).await
 }
 
@@ -95,7 +74,7 @@ pub async fn get_observation(
 pub async fn create_observation(
     AuthenticatedPrincipal(caller): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    input: Validated<Json<requests::CreateObservation>, JsonRejection>,
+    input: ValidatedJson<requests::CreateObservation>,
 ) -> ApiResult<(StatusCode, responses::CreatedObservation)> {
     let (scope, created_by) = match caller {
         Principal::User(user) => {
@@ -107,7 +86,7 @@ pub async fn create_observation(
             (ZoneAccess::All, None)
         }
     };
-    let Valid(Json(input)) = input.map_err(invalid_body)?;
+    let Valid(Json(input)) = input?;
     let created = service::create_observation(&state, input, scope, created_by).await?;
     Ok((StatusCode::CREATED, created))
 }
@@ -117,8 +96,8 @@ pub async fn create_observation(
 pub async fn update_observation(
     AuthenticatedPrincipal(caller): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    path: Validated<Path<requests::ObservationId>, PathRejection>,
-    input: Validated<Json<requests::UpdateObservation>, JsonRejection>,
+    path: ValidatedPath<requests::ObservationId>,
+    input: ValidatedJson<requests::UpdateObservation>,
 ) -> ApiResult<responses::Observation> {
     let access = match caller {
         Principal::User(user) => {
@@ -130,8 +109,8 @@ pub async fn update_observation(
             ObservationAccess::Detector
         }
     };
-    let Valid(Path(path)) = path.map_err(invalid_parameters)?;
-    let Valid(Json(input)) = input.map_err(invalid_body)?;
+    let Valid(Path(path)) = path?;
+    let Valid(Json(input)) = input?;
     service::update_observation(&state, path.observation_id, input, access).await
 }
 
@@ -140,7 +119,7 @@ pub async fn update_observation(
 pub async fn delete_observation(
     AuthenticatedPrincipal(caller): AuthenticatedPrincipal,
     State(state): State<ApiState>,
-    path: Validated<Path<requests::ObservationId>, PathRejection>,
+    path: ValidatedPath<requests::ObservationId>,
 ) -> ApiResult<StatusCode> {
     let Principal::User(user) = caller else {
         return Err(ApiError::Forbidden(Permission::OccupancyDelete));
@@ -149,7 +128,7 @@ pub async fn delete_observation(
     if user.global_role != GlobalRole::Admin {
         return Err(ApiError::AccessDenied);
     }
-    let Valid(Path(path)) = path.map_err(invalid_parameters)?;
+    let Valid(Path(path)) = path?;
     service::delete_observation(&state, path.observation_id, ObservationAccess::All).await?;
     Ok(StatusCode::NO_CONTENT)
 }

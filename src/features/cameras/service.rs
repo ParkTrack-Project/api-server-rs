@@ -67,7 +67,9 @@ pub(crate) async fn update_camera_with_scope(
     scope: CameraAccess,
 ) -> ApiResult<responses::Camera> {
     if payload.is_empty() {
-        return Err(ApiError::BadRequest("missing body".to_string()));
+        return Err(ApiError::UnprocessableEntity(
+            "no fields to update".to_string(),
+        ));
     }
 
     let result = repository::update_camera(&state.pool, query.camera_id, payload, scope)

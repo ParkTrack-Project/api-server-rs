@@ -182,7 +182,7 @@ async fn organization_validation_and_conflicts(pool: PgPool) {
         request(&app, "PUT", "/101", json!({}), Some(GlobalRole::Admin))
             .await
             .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     for path in ["?top=0", "?top=101", "?offset=-1", "/0"] {
         assert!(
@@ -382,7 +382,7 @@ async fn membership_validation_conflicts_and_missing_rows(pool: PgPool) {
             request(&app, "POST", "/101/members", body, Some(GlobalRole::Admin))
                 .await
                 .0,
-            StatusCode::BAD_REQUEST
+            StatusCode::UNPROCESSABLE_ENTITY
         );
     }
     assert_eq!(
@@ -395,7 +395,7 @@ async fn membership_validation_conflicts_and_missing_rows(pool: PgPool) {
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     let mut body = member_payload();
     body["user_id"] = json!(999);

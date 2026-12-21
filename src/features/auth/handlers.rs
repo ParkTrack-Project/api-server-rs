@@ -10,6 +10,7 @@ use crate::features::auth::service;
 use crate::http::{
     authorization::{Authenticated, AuthenticatedUser},
     permissions::Permission,
+    validation::ValidatedJson,
 };
 use crate::state::ApiState;
 
@@ -20,8 +21,9 @@ use super::responses;
 #[debug_handler]
 pub async fn register(
     State(state): State<ApiState>,
-    Valid(Json(payload)): Valid<Json<requests::Register>>,
+    payload: ValidatedJson<requests::Register>,
 ) -> ApiResult<responses::Access> {
+    let Valid(Json(payload)) = payload?;
     service::register(&state, payload).await
 }
 
@@ -29,8 +31,9 @@ pub async fn register(
 #[debug_handler]
 pub async fn login(
     State(state): State<ApiState>,
-    Valid(Json(payload)): Valid<Json<requests::Login>>,
+    payload: ValidatedJson<requests::Login>,
 ) -> ApiResult<responses::Access> {
+    let Valid(Json(payload)) = payload?;
     service::login(&state, payload).await
 }
 
@@ -38,8 +41,9 @@ pub async fn login(
 #[debug_handler]
 pub async fn reset_password_request(
     State(state): State<ApiState>,
-    Valid(Json(payload)): Valid<Json<requests::PasswordReset>>,
+    payload: ValidatedJson<requests::PasswordReset>,
 ) -> ApiResult<impl IntoResponse> {
+    let Valid(Json(payload)) = payload?;
     service::request_password_reset(&state, payload)
         .await
         .map(|_| StatusCode::NO_CONTENT)
@@ -49,8 +53,9 @@ pub async fn reset_password_request(
 #[debug_handler]
 pub async fn reset_password_confirm(
     State(state): State<ApiState>,
-    Valid(Json(payload)): Valid<Json<requests::PasswordResetConfirm>>,
+    payload: ValidatedJson<requests::PasswordResetConfirm>,
 ) -> ApiResult<StatusCode> {
+    let Valid(Json(payload)) = payload?;
     service::confirm_password_reset(&state, payload).await?;
     Ok(StatusCode::NO_CONTENT)
 }
