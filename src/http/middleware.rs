@@ -8,7 +8,7 @@ use axum::{
 use regex::{Regex, RegexBuilder};
 use tower::ServiceBuilder;
 use tower_http::{
-    cors::{AllowOrigin, Any, CorsLayer},
+    cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer},
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer},
 };
@@ -70,22 +70,63 @@ pub fn apply_middleware(router: Router) -> Router {
             // CORS
             .layer(
                 CorsLayer::new()
-                    .allow_origin(
-                        CORS_ORIGINS
-                            .iter()
-                            .map(|x| x.parse().unwrap())
-                            .collect::<Vec<_>>(),
-                    )
-                    .allow_origin(AllowOrigin::predicate(move |origin, _| {
-                        if let Ok(origin_str) = origin.to_str() {
-                            return CORS_DEV_REGEX.is_match(origin_str);
-                        }
-
-                        false
+                    .allow_origin(AllowOrigin::predicate(|origin, _| {
+                        origin.to_str().is_ok_and(|value| {
+                            CORS_ORIGINS.contains(&value) || CORS_DEV_REGEX.is_match(value)
+                        })
                     }))
-                    .allow_methods(Any)
-                    .allow_headers(Any)
+                    .allow_methods(AllowMethods::mirror_request())
+                    .allow_headers(AllowHeaders::mirror_request())
                     .allow_credentials(true),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        Router,
+        body::Body,
+        http::{Request, header::*},
+        routing::get,
+    };
+    use tower::ServiceExt;
+
+    use super::apply_middleware;
+
+    #[tokio::test]
+    async fn cors_preflight_allows_only_trusted_origins() {
+        //Arrange
+        let app = apply_middleware(Router::new().route("/probe", get(|| async {})));
+        for (origin, allowed) in [
+            ("https://admin.parktrack.live", true),
+            ("http://localhost:3000", true),
+            ("https://admin.parktrack.live.example.org", false),
+        ] {
+            let request = Request::builder()
+                .method("OPTIONS")
+                .uri("/probe")
+                .header(ORIGIN, origin)
+                .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .header(ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+                .body(Body::empty())
+                .unwrap();
+
+            //Act
+            let response = app.clone().oneshot(request).await.unwrap();
+
+            //Assert
+            let headers = response.headers();
+            assert!(response.status().is_success());
+            assert!(headers.contains_key("x-request-id"));
+            if allowed {
+                assert_eq!(headers[ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+                assert_eq!(headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+                assert_eq!(headers[ACCESS_CONTROL_ALLOW_METHODS], "GET");
+                assert_eq!(headers[ACCESS_CONTROL_ALLOW_HEADERS], "authorization");
+            } else {
+                assert!(!headers.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN));
+            }
+        }
+    }
 }
