@@ -77,6 +77,7 @@ pub fn apply_middleware(router: Router) -> Router {
                     }))
                     .allow_methods(AllowMethods::mirror_request())
                     .allow_headers(AllowHeaders::mirror_request())
+                    .expose_headers([REQUEST_ID_HEADER.clone()])
                     .allow_credentials(true),
             ),
     )
@@ -93,6 +94,34 @@ mod tests {
     use tower::ServiceExt;
 
     use super::apply_middleware;
+
+    #[tokio::test]
+    async fn cors_exposes_request_id_to_trusted_origins() {
+        //Arrange
+        let app = apply_middleware(Router::new().route("/probe", get(|| async {})));
+        let origin = "https://admin.parktrack.app";
+        for source in [origin, "https://example.org"] {
+            let request = Request::builder()
+                .uri("/probe")
+                .header(ORIGIN, source)
+                .body(Body::empty())
+                .unwrap();
+
+            //Act
+            let response = app.clone().oneshot(request).await.unwrap();
+
+            //Assert
+            let headers = response.headers();
+            assert!(response.status().is_success());
+            assert!(headers.contains_key("x-request-id"));
+            if source == origin {
+                assert_eq!(headers[ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+                assert_eq!(headers[ACCESS_CONTROL_EXPOSE_HEADERS], "x-request-id");
+            } else {
+                assert!(!headers.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN));
+            }
+        }
+    }
 
     #[tokio::test]
     async fn cors_preflight_allows_only_trusted_origins() {
